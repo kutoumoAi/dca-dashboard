@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DCA 機器人儀表板</title>
 <style>
-body{background:#0b0f14;color:#e8f2ff;font-family:system-ui,sans-serif;margin:0;padding:16px}h1{font-size:22px}.muted{color:#b9d2ee}.pos{color:#2ee66b}.neg{color:#ff5a5a}.warn{color:#ffd23f}nav{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}button{background:#16202c;color:#e8f2ff;border:1px solid #35506e;border-radius:10px;padding:10px 12px;font-size:15px;cursor:pointer}button.on{background:#ffc400;color:#111;font-weight:700}.card{background:#121c27;border:1px solid #2a425e;border-radius:12px;padding:12px;margin:8px 0}.clickable{cursor:pointer}.clickable:hover,.clickable:focus{border-color:#ffc400;outline:none}.row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #22364d}small{color:#b9d2ee}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.stat{background:#0e1620;border:1px solid #22364d;border-radius:10px;padding:10px}.stat b{display:block;font-size:18px;margin-top:3px}.back{margin:8px 0}svg{width:100%;height:180px;background:#0e1620;border:1px solid #22364d;border-radius:10px}.hint{color:#ffd23f;font-size:13px}
+body{background:#0b0f14;color:#e8f2ff;font-family:system-ui,sans-serif;margin:0;padding:16px}h1{font-size:22px}.muted{color:#b9d2ee}.pos{color:#2ee66b}.neg{color:#ff5a5a}.warn{color:#ffd23f}nav{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}button{background:#16202c;color:#e8f2ff;border:1px solid #35506e;border-radius:10px;padding:10px 12px;font-size:15px;cursor:pointer}button.on{background:#ffc400;color:#111;font-weight:700}.card{background:#121c27;border:1px solid #2a425e;border-radius:12px;padding:12px;margin:8px 0}.clickable{cursor:pointer}.clickable:hover,.clickable:focus{border-color:#ffc400;outline:none}.row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #22364d}small{color:#b9d2ee}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.stat{background:#0e1620;border:1px solid #22364d;border-radius:10px;padding:10px}.stat b{display:block;font-size:18px;margin-top:3px}.back{margin:8px 0}svg{width:100%;height:180px;background:#0e1620;border:1px solid #22364d;border-radius:10px}.hint{color:#ffd23f;font-size:13px}.track{position:relative;height:54px;margin:22px 8px 6px}.trackbar{position:absolute;left:0;right:0;top:24px;height:8px;border-radius:99px;background:linear-gradient(90deg,#ff5a5a,#35506e 45%,#2ee66b)}.trackbar.short{background:linear-gradient(90deg,#2ee66b,#35506e 55%,#ff5a5a)}.marker{position:absolute;top:12px;width:26px;height:26px;margin-left:-13px;border-radius:50%;background:#ffc400;border:3px solid #fff;box-shadow:0 0 14px #ffc400;transition:left 1s linear,background .4s,box-shadow .4s;z-index:2}.marker.nearTP{background:#2ee66b;box-shadow:0 0 26px 8px #2ee66b}.marker.nearAdd{background:#ff5a5a;box-shadow:0 0 26px 8px #ff5a5a}.endpoint{position:absolute;top:40px;font-size:13px;transform:translateX(-50%);white-space:nowrap}.endpoint.l{left:0;transform:none}.endpoint.r{right:0;transform:none;text-align:right}.avgmark{position:absolute;top:16px;width:2px;height:24px;background:#ffd23f}
 </style></head>
 <body><h1>DCA 機器人儀表板</h1><div id="head" class="muted">載入中…</div>
 <nav id="tabs"></nav><main id="main"></main>
@@ -54,11 +54,53 @@ function detailData(p){
  return {logs,relevant,cur,start,firstAmt,firstPrice,nextAdd,tp,avg,liq,adds,pastTP,topups,events,dailyRows};
 }
 function stat(label,value,sub=''){return `<div class="stat"><small>${label}</small><b>${value}</b>${sub?`<small>${sub}</small>`:''}</div>`;}
+
+let animTimer=null;
+function endpoints(p,d){
+ let avg=d.avg,tp=d.tp,add=d.nextAdd,derived=false;
+ if(avg!=null&&tp==null){tp=p.direction==='long'?avg*1.005:avg*0.995;derived=true;}
+ if(avg==null&&tp!=null){avg=p.direction==='long'?tp/1.005:tp/0.995;derived=true;}
+ return {avg,tp,add,derived};
+}
+function animTrack(p,d){
+ const e=endpoints(p,d),long=p.direction==='long';
+ const leftVal=long?e.add:e.tp,rightVal=long?e.tp:e.add;
+ const leftLab=long?'下一補倉':'止盈',rightLab=long?'止盈':'下一補倉';
+ const avgPct=(e.avg!=null&&leftVal!=null&&rightVal!=null&&rightVal!==leftVal)?Math.max(0,Math.min(100,(e.avg-leftVal)/(rightVal-leftVal)*100)):null;
+ return `<div class="card"><b>即時價格軌道</b><div class="track"><div class="trackbar ${long?'':'short'}"></div>${avgPct!=null?`<div class="avgmark" style="left:${avgPct}%"></div>`:''}<div class="marker" id="animMarker" style="left:50%"></div><span class="endpoint l">${leftLab}<br>${priceFmt(leftVal)}</span><span class="endpoint r">${rightLab}<br>${priceFmt(rightVal)}</span></div><div id="animInfo" class="muted">即時價載入中…</div>${e.derived?'<small class="hint">止盈/均價依 0.5% 止盈規則推算</small>':''}${leftVal==null||rightVal==null?'<small class="hint">歷程未含此幣當輪開倉紀錄，補倉/止盈端點無法確認；標記僅顯示即時價脈動，不推測端點。</small>':''}</div>`;
+}
+async function animateTrack(p,d){
+ clearInterval(animTimer);
+ const e=endpoints(p,d),long=p.direction==='long';
+ const lo=long?e.add:e.tp,hi=long?e.tp:e.add;
+ const tick=async()=>{
+  const m=document.getElementById('animMarker'),info=document.getElementById('animInfo');
+  if(!m||!info){clearInterval(animTimer);return;}
+  try{
+   const r=await fetch('https://www.binance.com/fapi/v1/ticker/price?symbol='+encodeURIComponent(p.symbol)+'USDT');
+   const j=await r.json(),price=parseFloat(j.price);
+   if(lo!=null&&hi!=null&&hi!==lo){
+     const pct=Math.max(0,Math.min(100,(price-lo)/(hi-lo)*100));
+     m.style.left=pct+'%';
+     const distTP=e.tp!=null?Math.abs(e.tp-price)/price*100:null;
+     const distAdd=e.add!=null?Math.abs(price-e.add)/price*100:null;
+     const nearTP=long?pct>=85:pct<=15,nearAdd=long?pct<=15:pct>=85;
+     m.className='marker'+(nearTP?' nearTP':nearAdd?' nearAdd':'');
+     info.innerHTML=`即時價 <b>${priceFmt(price)}</b>・距止盈 ${distTP!=null?distTP.toFixed(2)+'%':'—'}・距補倉 ${distAdd!=null?distAdd.toFixed(2)+'%':'—'}${nearTP?'・<span class="pos">接近止盈</span>':nearAdd?'・<span class="neg">接近補倉</span>':''}`;
+   }else{
+     m.style.left='50%';m.className='marker';
+     info.innerHTML=`即時價 <b>${priceFmt(price)}</b>・端點紀錄未含，無法計算距離`;
+   }
+  }catch(err){info.textContent='即時價無法取得（幣安公開行情連線失敗）';}
+ };
+ tick();animTimer=setInterval(tick,1000);
+}
 function renderDetail(p){
  const d=detailData(p);
  let h=`<button class="back" onclick="sel=null;render()">← 返回持倉</button>`;
  h+=`<div class="card"><div class="row"><b style="font-size:20px">${esc(p.symbol)} ${p.direction==='long'?'▲多':'▼空'}${p.lowScore?'（低分）':''}</b><span class="${cls(p.pnl||0)}" style="font-size:20px">${fmt(p.pnl)}U</span></div>
  <small>評分 ${p.score??'—'}・${esc(p.detail||'')}</small><div class="live muted" data-sym="${esc(p.symbol)}">即時價載入中…</div></div>`;
+ h+=animTrack(p,d);
  h+=`<div class="card"><b>當輪明細</b><div class="grid" style="margin-top:8px">`;
  h+=stat('首單',d.firstAmt!=null?num(d.firstAmt)+'U':'—',d.firstPrice!=null?'@ '+priceFmt(d.firstPrice):'紀錄未含');
  h+=stat('已補倉',d.adds.length+' 次',d.adds.length?d.adds.map(a=>'第'+a.n+'次 '+num(a.amt)+'U @ '+priceFmt(a.price)).join('<br>'):'尚無補倉成交紀錄');
@@ -99,7 +141,7 @@ function render(){
  document.getElementById('head').innerHTML=`今日損益 <b class="${cls(L.todayPnl||0)}">${fmt(L.todayPnl)}U</b>・${esc(L.version||'')}・經營 ${L.symbolCount??'—'} 支<br><small>資料截至 ${L.ts?ts(L.ts):'—'}（台北時間）・每 10 分鐘同步</small>`;
  if(tab==='pos'&&sel){
    const p=(L.positions||[]).find(x=>x.symbol===sel);
-   if(p){const r=renderDetail(p);h=r.h;document.getElementById('main').innerHTML=h;livePrices();drawTrack(p,r.d);return;}
+   if(p){const r=renderDetail(p);h=r.h;document.getElementById('main').innerHTML=h;livePrices();drawTrack(p,r.d);animateTrack(p,r.d);return;}
    sel=null;
  }
  if(tab==='pos'){h='<p class="hint">點任一持倉看明細</p>'+(L.positions||[]).map(p=>`<div class="card clickable" role="button" tabindex="0" onclick="sel='${esc(p.symbol)}';render()" onkeydown="if(event.key==='Enter'){sel='${esc(p.symbol)}';render()}"><div class="row"><b>${esc(p.symbol)} ${p.direction==='long'?'▲多':'▼空'}${p.lowScore?'（低分）':''}</b><span class="${cls(p.pnl||0)}">${fmt(p.pnl)}U</span></div><small>評分 ${p.score??'—'}・${esc(p.detail||'')}${p.liqDist!=null?`・<span class="warn">強平距離 ${p.liqDist}%</span>`:''}</small><div class="live muted" data-sym="${esc(p.symbol)}"></div><small class="hint">點入看當輪明細 ›</small></div>`).join('')||'<div class="card">無持倉</div>';
