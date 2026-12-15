@@ -1,0 +1,26 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DCA 機器人儀表板</title>
+<style>body{background:#0b0f14;color:#e8f2ff;font-family:system-ui,sans-serif;margin:0;padding:16px}h1{font-size:22px}.muted{color:#b9d2ee}.pos{color:#2ee66b}.neg{color:#ff5a5a}.warn{color:#ffd23f}nav{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}button{background:#16202c;color:#e8f2ff;border:1px solid #35506e;border-radius:10px;padding:10px 12px;font-size:15px}button.on{background:#ffc400;color:#111;font-weight:700}.card{background:#121c27;border:1px solid #2a425e;border-radius:12px;padding:12px;margin:8px 0}.row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #22364d}small{color:#b9d2ee}</style></head>
+<body><h1>DCA 機器人儀表板</h1><div id="head" class="muted">載入中…</div>
+<nav id="tabs"></nav><main id="main"></main>
+<script>
+let D=null,tab='pos';
+const tabs=[['pos','目前持倉'],['wallet','錢包餘額'],['daily','每日損益'],['hist','成交歷程'],['review','檢討紀錄']];
+const fmt=(n,d=2)=>(n==null?'—':(n>0?'+':'')+Number(n).toFixed(d));
+const cls=n=>n>=0?'pos':'neg';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ts=t=>new Date(t).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
+function render(){
+ document.getElementById('tabs').innerHTML=tabs.map(([k,v])=>`<button class="${tab===k?'on':''}" onclick="tab='${k}';render()">${v}</button>`).join('');
+ const L=D.latest||{};let h='';
+ document.getElementById('head').innerHTML=`今日損益 <b class="${cls(L.todayPnl||0)}">${fmt(L.todayPnl)}U</b>・${esc(L.version||'')}・經營 ${L.symbolCount??'—'} 支<br><small>資料截至 ${L.ts?ts(L.ts):'—'}（台北時間）・每 10 分鐘同步</small>`;
+ if(tab==='pos'){h=(L.positions||[]).map(p=>`<div class="card"><div class="row"><b>${esc(p.symbol)} ${p.direction==='long'?'▲多':'▼空'}${p.lowScore?'（低分）':''}</b><span class="${cls(p.pnl||0)}">${fmt(p.pnl)}U</span></div><small>評分 ${p.score??'—'}・${esc(p.detail||'')}${p.liqDist!=null?`・<span class="warn">強平距離 ${p.liqDist}%</span>`:''}</small><div class="live muted" data-sym="${esc(p.symbol)}"></div></div>`).join('')||'<div class="card">無持倉</div>';
+  if(L.watch?.length)h+=`<div class="card"><b>觀察中</b><br><small>${L.watch.map(w=>esc(w.symbol)+' '+w.score+'（'+esc(w.note||'')+'）').join('、')}</small></div>`;}
+ if(tab==='wallet'){h=`<div class="card">總權益 <b>${L.wallet??'—'}U</b><br><small>可用 ${L.available??'—'}U・占用保證金約 ${L.margin??'—'}U</small></div>`+(D.series||[]).slice(-30).reverse().map(s=>`<div class="row"><span>${ts(s.ts)}</span><span>${s.wallet}U</span><span class="${cls(s.todayPnl||0)}">${fmt(s.todayPnl)}U</span></div>`).join('');}
+ if(tab==='daily'){h=(D.daily||[]).map(d=>`<div class="card"><div class="row"><b>${esc(d.date)} 經營 ${d.symbolCount} 支</b><span class="${cls(d.totalPnl)}">${fmt(d.totalPnl)}U</span></div>${(d.rows||[]).map(r=>`<div class="row"><span>${esc(r.symbol)} ${r.direction==='long'?'▲':'▼'} ${r.rounds}輪</span><span class="${cls(r.pnl)}">${fmt(r.pnl)}U</span></div>`).join('')}</div>`).join('')||'尚無日報';}
+ if(tab==='hist'){h=(D.logs||[]).slice(0,200).map(l=>`<div class="row"><small>${ts(l.ts)}</small><span>${esc(l.text)}</span></div>`).join('');}
+ if(tab==='review'){h='<div class="card"><b>虧損原因總結與修復驗證</b>'+(D.lossReviews||[]).map(r=>`<div class="row"><span>${esc(r.date)} ${esc(r.title)}<br><small>原因：${esc(r.cause)}<br>修復：${esc(r.fix)}<br>驗證：${esc(r.verification)}</small></span><span class="${cls(r.pnl||0)}">${r.pnl==null?'待驗證':fmt(r.pnl)+'U'}</span></div>`).join('')+'</div><div class="card"><b>手動操作</b>'+(D.manualOps||[]).map(m=>`<div class="row"><span>${esc(m.date)} ${esc(m.symbol)} ${esc(m.description)}</span><span class="${cls(m.pnl)}">${fmt(m.pnl)}U</span></div>`).join('')+'</div>';}
+ document.getElementById('main').innerHTML=h;
+ document.querySelectorAll('.live').forEach(async el=>{try{const r=await fetch('https://www.binance.com/fapi/v1/ticker/price?symbol='+el.dataset.sym+'USDT');const j=await r.json();el.textContent='即時價 '+j.price;}catch(e){}});
+}
+fetch('data.json?t='+Date.now()).then(r=>r.json()).then(d=>{D=d;render();}).catch(e=>{document.getElementById('head').textContent='資料載入失敗';});
+</script></body></html>
