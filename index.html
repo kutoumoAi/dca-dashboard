@@ -189,11 +189,16 @@ async function drawKline(p,d){
  clearInterval(kTimer);load();kTimer=setInterval(load,30000);
 }
 
+function flamesOf(p){let n=p.flames;if(n==null){const m=String(p.detail||'').match(/加碼×([0-9.]+)/);if(m){const s=parseFloat(m[1]);n=s>=1.72?3:s>=1.44?2:s>=1.2?1:0;}}return '🔥'.repeat(Math.min(3,Math.max(0,n||0)));}
+function fmtDurMin(min){if(min==null||isNaN(min))return '';min=Math.round(min);return min<60?min+' 分鐘':Math.floor(min/60)+' 小時 '+(min%60)+' 分鐘';}
+function cumMin(p){if(p.cumulativeMinutes!=null)return p.cumulativeMinutes;if(p.sessionMinutes!=null)return p.sessionMinutes;if(p.totalMinutes!=null)return p.totalMinutes;if(p.hours!=null)return p.hours*60;if(p.rounds&&p.avgMin)return p.rounds*p.avgMin;return null;}
+function detailMin(p){let s=String(p.detail||'');s=s.replace(/([0-9.]+) 小時/g,(m,h)=>fmtDurMin(parseFloat(h)*60));return s;}
+
 function renderDetail(p){
  const d=detailData(p);
  let h=`<button class="backlink" onclick="sel=null;render()">← 返回持倉</button>`;
- h+=`<div><div class="row" style="border:none;padding:2px 0"><b style="font-size:22px">${esc(p.symbol)} <span class="${p.direction==='long'?'pos':'neg'}">${p.direction==='long'?'▲多':'▼空'}</span> ${p.score??'—'} 分${p.lowScore?'（低分）':''}${d.pending?' <span class="warn">（待決策）</span>':''}</b><span class="${cls(p.pnl||0)}" style="font-size:22px;font-weight:700">${fmt(p.pnl)}U</span></div>
- <div class="muted">${p.rounds??'—'} 輪・${p.hours!=null?p.hours+' 小時':(p.avgMin!=null?'平均 '+p.avgMin+' 分/輪':'')} | ${fmt(p.pnl)}U</div></div>`;
+ h+=`<div><div class="row" style="border:none;padding:2px 0"><b style="font-size:22px">${esc(p.symbol)} <span class="${p.direction==='long'?'pos':'neg'}">${p.direction==='long'?'▲多':'▼空'}</span> ${p.score??'—'}分${flamesOf(p)}${p.lowScore?'（低分）':''}${d.pending?' <span class="warn">（待決策）</span>':''}</b><span class="${cls(p.pnl||0)}" style="font-size:22px;font-weight:700">${fmt(p.pnl)}U</span></div>
+ <div class="muted">${p.rounds??'—'} 輪・${p.avgMin!=null?'平均 '+p.avgMin+' 分/輪':''}${cumMin(p)!=null?'・累計開倉 '+fmtDurMin(cumMin(p)):''} | ${fmt(p.pnl)}U</div></div>`;
  h+=animTrack(p,d);
  h+=`<div class="card"><b>當輪明細</b><div class="grid" style="margin-top:8px">`;
  h+=stat('首單',d.firstAmt!=null?num(d.firstAmt)+'U':'—',d.firstPrice!=null?'@ '+priceFmt(d.firstPrice):'紀錄未含');
@@ -202,7 +207,7 @@ function renderDetail(p){
  h+=stat('止盈價',priceFmt(d.tp));
  h+=stat('下一補倉',d.pending?'已撤補倉':priceFmt(d.nextAdd),d.pending?'待決策，只留止盈':'');
  h+=stat('強平距離',d.liq!=null?num(d.liq,1)+'%':'—',d.liq!=null&&d.liq<15?'<span class="warn">低於 15% 留意</span>':'');
- h+=stat('完成輪次',(p.rounds??'—')+' 輪',p.avgMin!=null?'平均 '+p.avgMin+' 分/輪':(p.hours!=null?'已跑 '+p.hours+' 小時':''));
+ h+=stat('完成輪次',(p.rounds??'—')+' 輪',p.avgMin!=null?'平均 '+p.avgMin+' 分/輪':(cumMin(p)!=null?'累計開倉 '+fmtDurMin(cumMin(p)):''));
  h+=stat('追加保證金',d.topups.length+' 次',d.topups.length?esc(d.topups[d.topups.length-1].text):'');
  h+='</div>';
  if(!d.start)h+='<p class="hint">目前資料歷程未含此幣當輪開倉紀錄（開倉早於歷程保存範圍），上方能確認的欄位照列，缺的顯示 —，不推測。</p>';
@@ -287,7 +292,7 @@ function render(){
    if(p){const r=renderDetail(p);h=r.h;document.getElementById('main').innerHTML=h;drawKline(p,r.d);animateTrack(p,r.d);return;}
    sel=null;
  }
- if(tab==='pos'){h='<p class="hint">點任一持倉看明細</p>'+(L.positions||[]).map(p=>`<div class="card clickable" role="button" tabindex="0" onclick="sel='${esc(p.symbol)}';render()" onkeydown="if(event.key==='Enter'){sel='${esc(p.symbol)}';render()}"><div class="row"><b>${esc(p.symbol)} ${p.direction==='long'?'▲多':'▼空'}${p.lowScore?'（低分）':''}${p.manual?`（手動${p.manualMargin!=null?' 保證金'+Math.round(p.manualMargin)+'U':''}）`:''}</b><span class="${cls(p.pnl||0)}">${fmt(p.pnl)}U</span></div><small>評分 ${p.score??'—'}・${esc(p.detail||'')}${p.liqDist!=null?`・<span class="warn">強平距離 ${p.liqDist}%</span>`:''}</small>${miniTrack(p)}<small class="hint">點入看當輪明細 ›</small></div>`).join('')||'<div class="card">無持倉</div>';
+ if(tab==='pos'){h='<p class="hint">點任一持倉看明細</p>'+(L.positions||[]).map(p=>`<div class="card clickable" role="button" tabindex="0" onclick="sel='${esc(p.symbol)}';render()" onkeydown="if(event.key==='Enter'){sel='${esc(p.symbol)}';render()}"><div class="row"><b>${esc(p.symbol)} ${p.direction==='long'?'▲多':'▼空'} ${p.score??'—'}分${flamesOf(p)}${p.lowScore?'（低分）':''}${p.manual?`（手動${p.manualMargin!=null?' 保證金'+Math.round(p.manualMargin)+'U':''}）`:''}</b><span class="${cls(p.pnl||0)}">${fmt(p.pnl)}U</span></div><small>${esc(detailMin(p))}${cumMin(p)!=null&&p.hours==null?'・累計開倉 '+fmtDurMin(cumMin(p)):''}${p.liqDist!=null?`・<span class="warn">強平距離 ${p.liqDist}%</span>`:''}</small>${miniTrack(p)}<small class="hint">點入看當輪明細 ›</small></div>`).join('')||'<div class="card">無持倉</div>';
   if(L.watch?.length)h+=`<div class="card"><b>觀察中</b><br><small>${L.watch.map(w=>esc(w.symbol)+' '+w.score+'（'+esc(w.note||'')+'）').join('、')}</small></div>`;}
  if(tab==='wallet'){h=`<div class="card">總權益 <b>${L.wallet??'—'}U</b><br><small>可用 ${L.available??'—'}U・占用保證金約 ${L.margin??'—'}U（保證金含在總權益內）</small></div>`+walletChart()+'<div class="card"><b>快照明細</b><br><small>右欄「當日累計損益」是該時刻當天累計值，不是單次獲利；「較前筆」才是兩次快照間的權益變化。</small><div class="snaprow colhead"><span>時間（台北）</span><span>總權益</span><span>當日累計</span><span>較前筆</span></div>'+(D.series||[]).map((s,i,a)=>({s,delta:i?a[i-1].wallet!=null&&s.wallet!=null?s.wallet-a[i-1].wallet:null:null})).slice(-30).reverse().map(({s,delta})=>`<div class="snaprow"><span>${ts(s.ts)}</span><span>${num(s.wallet)}U</span><span class="${cls(s.todayPnl||0)}">${fmt(s.todayPnl)}U</span><span class="${cls(delta||0)}">${delta==null?'—':fmt(delta)+'U'}</span></div>`).join('')+'</div>';}
  if(tab==='daily'){
