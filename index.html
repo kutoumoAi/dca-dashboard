@@ -136,8 +136,11 @@ async function drawKline(p,d){
   const box=document.getElementById('kline');if(!box){clearInterval(kTimer);return;}
   try{
    const ks=await fetchKlines(p.symbol,96);
+   const fills=[];
+   if(d.start&&d.firstPrice!=null)fills.push({ts:d.start.ts,price:d.firstPrice,amt:d.firstAmt,label:'本輪開倉',open:true});
+   (d.adds||[]).forEach(a=>{if(a.price!=null)fills.push({ts:a.ts,price:a.price,amt:a.amt,label:'補倉第'+a.n+'次',n:a.n});});
    let mn=Math.min(...ks.map(k=>k.l)),mx=Math.max(...ks.map(k=>k.h));
-   [e.tp,d.pending?null:e.add].forEach(v=>{if(v!=null){mn=Math.min(mn,v);mx=Math.max(mx,v);}});
+   [e.tp,e.avg,d.pending?null:e.add,...fills.map(f=>f.price)].forEach(v=>{if(v!=null){mn=Math.min(mn,v);mx=Math.max(mx,v);}});
    const pad=(mx-mn)*0.06||mx*0.01;mn-=pad;mx+=pad;
    const W=720,H=260,pl=8,pr=86,pt=14,pb=26,cw=(W-pl-pr)/ks.length;
    const X=i=>pl+cw*(i+0.5),Y=v=>pt+(mx-v)/(mx-mn)*(H-pt-pb);
@@ -146,7 +149,20 @@ async function drawKline(p,d){
      body+=`<line x1="${x}" x2="${x}" y1="${Y(k.h)}" y2="${Y(k.l)}" stroke="${col}" stroke-width="1"/><rect x="${x-bw/2}" y="${Y(Math.max(k.o,k.c))}" width="${bw}" height="${Math.max(1,Math.abs(Y(k.o)-Y(k.c)))}" fill="${col}"/>`;});
    const hline=(v,c,label)=>v==null?'':`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="${c}" stroke-dasharray="6 4"/><text x="${W-pr+4}" y="${Math.max(12,Y(v)+4)}" fill="${c}" font-size="12">${label}</text><text x="${W-pr+4}" y="${Math.max(26,Y(v)+18)}" fill="${c}" font-size="11">${priceFmt(v)}</text>`;
    let ticks='';ks.forEach((k,i)=>{if(i%12===0){const lab=new Date(k.t).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',hour12:false});ticks+=`<text x="${X(i)}" y="${H-6}" fill="#b9d2ee" font-size="11" text-anchor="middle">${lab}</text>`;}});
-   box.innerHTML=`<svg id="ksvg" class="kchart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${body}${hline(e.tp,'#2ee66b','止盈')}${d.pending?'':hline(e.add,'#ff5a5a','補倉')}<line id="kcross" y1="${pt}" y2="${H-pb}" stroke="#ffc400" stroke-dasharray="4 4" style="display:none"/><rect id="khl" y="${pt}" width="${Math.max(3,cw)}" height="${H-pt-pb}" fill="rgba(255,196,0,.15)" style="display:none"/></svg><div id="kinfo" class="kinfo muted">滑鼠移動或觸控點選任一根 K 棒看價格與距離。</div><small>近 8 小時・96 根 5 分鐘 K 線・每 30 秒更新${d.pending?'・待決策已撤補倉，只畫止盈線':''}</small>`;
+   const inRange=f=>f.ts>=ks[0].t&&f.ts<ks[ks.length-1].t+5*60*1000;
+   const idxOf=f=>Math.max(0,Math.min(ks.length-1,Math.floor((f.ts-ks[0].t)/(5*60*1000))));
+   let marks='';
+   fills.filter(inRange).forEach(f=>{
+     const x=X(idxOf(f)),y=Y(f.price);
+     if(f.open){const col=p.direction==='long'?'#2ee66b':'#ff5a5a',dir=p.direction==='long'?-1:1;
+       marks+=`<polygon points="${x},${y+dir*10} ${x-8},${y-dir*6} ${x+8},${y-dir*6}" fill="${col}" stroke="#fff" stroke-width="1.5"><title>${f.label} ${ts(f.ts)} ${f.amt!=null?num(f.amt)+'U ':''}@${priceFmt(f.price)}</title></polygon>`;
+     }else{
+       marks+=`<circle cx="${x}" cy="${y}" r="7" fill="#ffd23f" stroke="#111" stroke-width="1.5"><title>${f.label} ${ts(f.ts)} ${f.amt!=null?num(f.amt)+'U ':''}@${priceFmt(f.price)}</title></circle><text x="${x}" y="${y+4}" fill="#111" font-size="10" font-weight="700" text-anchor="middle" pointer-events="none">${f.n}</text>`;
+     }
+   });
+   const outFills=fills.filter(f=>!inRange(f));
+   const avgLine=e.avg==null?'':`<line x1="${pl}" x2="${W-pr}" y1="${Y(e.avg)}" y2="${Y(e.avg)}" stroke="#ffd23f" stroke-dasharray="2 4"/><text x="${W-pr+4}" y="${Math.max(12,Y(e.avg)+4)}" fill="#ffd23f" font-size="12">均價</text><text x="${W-pr+4}" y="${Math.max(26,Y(e.avg)+18)}" fill="#ffd23f" font-size="11">${priceFmt(e.avg)}</text>`;
+   box.innerHTML=`<svg id="ksvg" class="kchart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${body}${hline(e.tp,'#2ee66b','止盈')}${d.pending?'':hline(e.add,'#ff5a5a','補倉')}${avgLine}${marks}${ticks}<line id="kcross" y1="${pt}" y2="${H-pb}" stroke="#ffc400" stroke-dasharray="4 4" style="display:none"/><rect id="khl" y="${pt}" width="${Math.max(3,cw)}" height="${H-pt-pb}" fill="rgba(255,196,0,.15)" style="display:none"/></svg><div id="kinfo" class="kinfo muted">滑鼠移動或觸控點選任一根 K 棒看價格與距離。</div><small>近 8 小時・96 根 5 分鐘 K 線・每 30 秒更新・${p.direction==='long'?'綠▲':'紅▼'}本輪開倉・黃圓點補倉（數字=層數）${d.pending?'・待決策已撤補倉，只畫止盈線':''}${outFills.length?'<br>'+outFills.map(f=>f.label+' '+tsShort(f.ts)+' '+(f.amt!=null?num(f.amt)+'U ':'')+'@'+priceFmt(f.price)+'（超出近 8 小時範圍）').join('<br>'):''}</small>`;
    const svg=document.getElementById('ksvg'),info=document.getElementById('kinfo'),cross=document.getElementById('kcross'),hl=document.getElementById('khl');
    const show=i=>{
      const k=ks[i];if(!k)return;
@@ -154,7 +170,9 @@ async function drawKline(p,d){
      const dTP=e.tp!=null?(e.tp-k.c)/k.c*100:null;
      const dAdd=(!d.pending&&e.add!=null)?(e.add-k.c)/k.c*100:null;
      const tm=new Date(k.t).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
-     info.innerHTML=`<b>${tm}</b> 開 ${priceFmt(k.o)} 高 ${priceFmt(k.h)} 低 ${priceFmt(k.l)} 收 <b>${priceFmt(k.c)}</b> <span class="${cls(chg)}">${fmt(chg)}%</span><br>距止盈 ${dTP==null?'—':fmt(dTP)+'%（'+(dTP>=0?'止盈在收盤上方':'止盈在收盤下方')+'）'}・距補倉 ${d.pending?'已撤補倉（待決策）':dAdd==null?'—':fmt(dAdd)+'%（'+(dAdd>=0?'補倉在收盤上方':'補倉在收盤下方')+'）'}`;
+     const here=fills.filter(f=>inRange(f)&&idxOf(f)===i);
+     const fillTxt=here.length?'<br>'+here.map(f=>`<b class="${f.open?(p.direction==='long'?'pos':'neg'):'warn'}">${f.open?(p.direction==='long'?'▲':'▼'):''} ${f.label} ${ts(f.ts)}${f.amt!=null?'・'+num(f.amt)+'U':''} @${priceFmt(f.price)}</b>`).join('<br>'):'';
+     info.innerHTML=`<b>${tm}</b> 開 ${priceFmt(k.o)} 高 ${priceFmt(k.h)} 低 ${priceFmt(k.l)} 收 <b>${priceFmt(k.c)}</b> <span class="${cls(chg)}">${fmt(chg)}%</span>${fillTxt}<br>距止盈 ${dTP==null?'—':fmt(dTP)+'%（'+(dTP>=0?'止盈在收盤上方':'止盈在收盤下方')+'）'}・距補倉 ${d.pending?'已撤補倉（待決策）':dAdd==null?'—':fmt(dAdd)+'%（'+(dAdd>=0?'補倉在收盤上方':'補倉在收盤下方')+'）'}`;
      cross.setAttribute('x1',X(i));cross.setAttribute('x2',X(i));cross.style.display='block';
      hl.setAttribute('x',X(i)-cw/2);hl.style.display='block';
    };
