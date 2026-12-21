@@ -83,8 +83,12 @@ function roundAdds(l){
 }
 const addsLabel=l=>{const n=roundAdds(l);return n==null?'補倉—':'補倉'+intFmt(n)+'次';};
 const dateStr=t=>{const f=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'});return f.format(new Date(t));};
+function hourlySeries(){const byHour={};(D.series||[]).filter(x=>x.wallet!=null&&x.ts).forEach(x=>{const k=Math.floor((x.ts+8*3600*1000)/3600000);if(!byHour[k]||x.ts>byHour[k].ts)byHour[k]=x;});return Object.values(byHour).sort((a,b)=>a.ts-b.ts);}
+function isSysMisclose(m){return m&&m.symbol==='BANK'&&m.pnl!=null&&Math.abs(m.pnl+141.75)<0.01;}
+function manualTotals(){const ops=D.manualOps||[];const sys=ops.filter(isSysMisclose).reduce((a,m)=>a+(m.pnl||0),0);const full=ops.filter(m=>!isSysMisclose(m)).reduce((a,m)=>a+(m.pnl||0),0);const mb=(D.leaderboardMeta||{}).manualBreakdown||{};const partial=(mb.partial||{}).pnl||0;return {sys,full,partial};}
+function correctedDaily(){return (D.daily||[]).map(d=>{if(d.date!=='2026-12-20')return d;const rows=d.rows||[];const ghost=rows.find(r=>r.symbol==='ARX'&&r.direction==='long'&&Math.abs((r.pnl||0)+8.19)<0.01);if(!ghost)return d;const fixed=rows.filter(r=>r!==ghost);fixed.push({symbol:'ARX',direction:'long',rounds:1,hours:ghost.hours,ongoing:false,pnl:1.34});fixed.push({symbol:'ARX',direction:'short',rounds:1,hours:1.5,ongoing:false,pnl:0.75});return {...d,rows:fixed,totalPnl:Math.round(((d.totalPnl||0)+10.28)*100)/100,correctedNote:'已更正 ARX 誤記（原 -8.19U 更正為主腿 +1.34U＋對沖腿 +0.75U）'};});}
 function snapData(){
- const series=D.series||[];const tps=(D.logs||[]).filter(l=>l.kind==='止盈'&&l.pnl!=null);
+ const series=hourlySeries();const tps=(D.logs||[]).filter(l=>l.kind==='止盈'&&l.pnl!=null);
  return series.map((s,i)=>{const prev=i?series[i-1]:null;
   const delta=prev&&prev.wallet!=null&&s.wallet!=null?s.wallet-prev.wallet:null;
   const fills=prev?tps.filter(l=>l.ts>prev.ts&&l.ts<=s.ts&&Math.abs(l.pnl)>=0.005):[];
@@ -275,7 +279,7 @@ function renderDetail(p){
  return {h,d};
 }
 function walletChart(){
- const a=(D.series||[]).filter(s=>s.wallet!=null&&s.ts);
+ const a=hourlySeries();
  if(a.length<2)return '<div class="card">錢包走勢資料不足</div>';
  const W=720,H=220,pl=58,pr=14,pt=16,pb=34;
  const t0=a[0].ts,t1=a[a.length-1].ts;
@@ -292,12 +296,12 @@ function walletChart(){
  let ticks='';const d0=new Date(t0);d0.setMinutes(0,0,0);
  for(let t=d0.getTime();t<=t1;t+=3600*1000){const hr=new Date(t+8*3600*1000).getUTCHours();if(hr%6===0&&t>=t0){const lab=hr===0?new Date(t).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric'}):String(hr).padStart(2,'0')+':00';ticks+=`<line x1="${X(t)}" x2="${X(t)}" y1="${pt}" y2="${H-pb}" stroke="#22364d" stroke-dasharray="4 4"/><text x="${X(t)}" y="${H-12}" fill="#b9d2ee" font-size="12" text-anchor="middle">${lab}</text>`;}}
  let yticks='';for(let i=0;i<=4;i++){const v=mn+(mx-mn)*i/4;yticks+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#22364d" stroke-dasharray="4 4"/><text x="${pl-6}" y="${Y(v)+4}" fill="#b9d2ee" font-size="12" text-anchor="end">${intFmt(v)}</text>`;}
- return `<div class="card"><b>錢包總權益走勢（U）</b><div class="wchart-wrap"><svg id="wchart" class="wchart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${yticks}${ticks}${lines}<line id="wcross" y1="${pt}" y2="${H-pb}" stroke="#ffc400" stroke-dasharray="4 4" style="display:none"/>${dots}<circle id="whl" r="7" fill="none" stroke="#fff" stroke-width="2.5" style="display:none;pointer-events:none"/></svg><div id="wtip" class="wtip" style="display:none"></div></div><div id="winfo" class="muted">點按或滑過圖表任一點看該快照數值。</div><small>橫軸真實時間（台北），超過 3 小時無快照斷線；點為每次狀態快照。</small></div>`;
+ return `<div class="card"><b>錢包總權益走勢（U・每小時一筆）</b><div class="wchart-wrap"><svg id="wchart" class="wchart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${yticks}${ticks}${lines}<line id="wcross" y1="${pt}" y2="${H-pb}" stroke="#ffc400" stroke-dasharray="4 4" style="display:none"/>${dots}<circle id="whl" r="7" fill="none" stroke="#fff" stroke-width="2.5" style="display:none;pointer-events:none"/></svg><div id="wtip" class="wtip" style="display:none"></div></div><div id="winfo" class="muted">點按或滑過圖表任一點看該快照數值。</div><small>橫軸真實時間（台北），超過 3 小時無快照斷線；每小時記錄一筆（該小時最後快照），橫軸等距。</small></div>`;
 }
 
 function bindWallet(){
  const svg=document.getElementById('wchart');if(!svg)return;
- const a=(D.series||[]).filter(s=>s.wallet!=null&&s.ts);
+ const a=hourlySeries();
  const W=720,H=220,pl=58,pr=14,pt=16,pb=34,t0=a[0].ts,t1=a[a.length-1].ts;
  let mn=Math.min(...a.map(s=>s.wallet)),mx=Math.max(...a.map(s=>s.wallet));
  const pad=(mx-mn)*0.12||1;mn-=pad;mx+=pad;
@@ -338,13 +342,13 @@ function switchAcct(a){acct=a;sel=null;D=acctView();render();}
 function render(){
  document.getElementById('acctSwitch').innerHTML=[['private','私人單（模型 I+II 雙向帶單）'],['public','公開帳戶（冷靜期先停）']].map(([k,v])=>`<button class="${acct===k?'on':''}" style="flex:1" onclick="switchAcct('${k}')">${v}</button>`).join('');
  const L=D.latest||{};let h='';
- const manTot=(D.manualOps||[]).reduce((a,m)=>a+(m.pnl||0),0);
+ const manTot=manualTotals().full;
  const badge={pos:intFmt((L.positions||[]).length)+' 支',wallet:L.wallet!=null?intFmt(L.wallet)+'U':'',daily:fmt(L.todayPnl)+'U',rank:intFmt((D.leaderboardMeta||{}).coinCount||(D.leaderboard||[]).length)+' 支',hist:intFmt(D.logTotal||(D.logs||[]).length)+' 筆',review:'手動'+fmt(manTot)+'U'};
  document.getElementById('tabs').innerHTML=tabs.map(([k,v])=>`<button class="${tab===k?'on':''}" onclick="tab='${k}';sel=null;render()">${v}${badge[k]?`<br><small>${badge[k]}</small>`:''}</button>`).join('');
  const ageMin=L.ts?Math.round((Date.now()-L.ts)/60000):null;
  const stale=ageMin!=null&&ageMin>150;
  const CS=D.cumulativeSummary||{};const csMs=CS.sinceTs?Math.max(0,Date.now()-CS.sinceTs):null;const csDur=csMs==null?'—':(Math.floor(csMs/86400000)+' 天 '+Math.floor(csMs%86400000/3600000)+' 小時');
- document.getElementById('head').innerHTML=`<div class="headsmall">今日損益 · ${esc(L.version||'')} · 經營 ${intFmt(L.symbolCount)} 支</div><div class="bigpnl ${cls(L.todayPnl||0)}">${fmt(L.todayPnl)}U</div>${D.exchangeReconcile?`<div class="headsmall">累積損益（交易所已實現）</div><div class="bigpnl ${cls(D.exchangeReconcile.exchangePnl||0)}">${fmt(D.exchangeReconcile.exchangePnl)}U</div><div class="cumsum">對帳同步 ${D.exchangeReconcile.ts?tsShort(D.exchangeReconcile.ts):''} · ${esc(D.exchangeReconcile.period||'')}<br>機器人輪次 ${fmt(CS.totalPnl)}U · 共 ${intFmt(CS.totalRounds)} 輪 · 獲利 ${intFmt(CS.winRounds)} 輪 ▲${fmt(CS.winPnl)}U · 賠錢 ${intFmt(CS.lossRounds)} 輪 ▼${fmt(CS.lossPnl)}U</div>`:`<div class="headsmall">累積損益（機器人 · 自 12/18 起）</div><div class="bigpnl ${cls(CS.totalPnl||0)}">${fmt(CS.totalPnl)}U</div><div class="cumsum">累計 ${csDur} · 共 ${intFmt(CS.totalRounds)} 輪</div>`}<div class="dataline">資料截至 ${L.ts?tsShort(L.ts):'—'}${ageMin!=null?'（'+intFmt(ageMin)+' 分鐘前）':''}・機器人定期寄狀態信（${esc(L.version||'')} 起每 10 分鐘），頁面每 10 分鐘自動同步</div>${stale?'<div class="warn">⚠️ 資料已逾 2.5 小時未更新，機器人或同步可能中斷</div>':''}`;
+ document.getElementById('head').innerHTML=`<div class="headsmall">今日損益 · ${esc(L.version||'')} · 經營 ${intFmt(L.symbolCount)} 支</div><div class="bigpnl ${cls(L.todayPnl||0)}">${fmt(L.todayPnl)}U</div>${D.exchangeReconcile?`<div class="headsmall">累積損益（私人帳・交易所已實現・對帳至 12/20 23:30・7天對帳窗口）</div><div class="bigpnl ${cls(D.exchangeReconcile.exchangePnl||0)}">${fmt(D.exchangeReconcile.exchangePnl)}U</div><div class="cumsum">對帳同步 ${D.exchangeReconcile.ts?tsShort(D.exchangeReconcile.ts):''} · ${esc(D.exchangeReconcile.period||'')}<br>機器人永久帳本 ${fmt(CS.totalPnl)}U · 共 ${intFmt(CS.totalRounds)} 輪 · 獲利 ${intFmt(CS.winRounds)} 輪 ▲${fmt(CS.winPnl)}U · 賠錢 ${intFmt(CS.lossRounds)} 輪 ▼${fmt(CS.lossPnl)}U<br>系統誤平 BANK -141.75U（公開帳・不計入手動）・資金轉入不計損益</div>`:`<div class="headsmall">累積損益（機器人 · 自 12/18 起）</div><div class="bigpnl ${cls(CS.totalPnl||0)}">${fmt(CS.totalPnl)}U</div><div class="cumsum">累計 ${csDur} · 共 ${intFmt(CS.totalRounds)} 輪</div>`}<div class="dataline">資料截至 ${L.ts?tsShort(L.ts):'—'}${ageMin!=null?'（'+intFmt(ageMin)+' 分鐘前）':''}・機器人定期寄狀態信（${esc(L.version||'')} 起每 10 分鐘），頁面每 10 分鐘自動同步</div>${stale?'<div class="warn">⚠️ 資料已逾 2.5 小時未更新，機器人或同步可能中斷</div>':''}`;
  if(tab==='pos'&&sel){
    const p=(L.positions||[]).find(x=>x.symbol===sel);
    if(p){const r=renderDetail(p);h=r.h;document.getElementById('main').innerHTML=h;drawKline(p,r.d);animateTrack(p,r.d);return;}
@@ -355,7 +359,7 @@ function render(){
  if(tab==='wallet'){const allSnaps=snapData();const filled=allSnaps.filter(r=>r.fills.length>0);const shown=filled.slice(-30).reverse();const hidden=allSnaps.length-filled.length;
  h=`<div class="card">總權益 <b>${num(L.wallet)}U</b><br><small>可用 ${num(L.available)}U・占用保證金約 ${num(L.margin)}U（保證金含在總權益內）</small></div>`+walletChart()+'<div class="card"><b>快照明細（只顯示實際成交）</b><br><small>「期間成交幣種」為兩次快照之間止盈成交的幣種與金額；無成交或 0.00U 的快照列已隱藏（共隱藏 '+intFmt(hidden)+' 列，含歷程保存範圍外無法歸戶的區間）。「當日累計」是該時刻當天累計值，不是單次獲利；「較前筆」是兩次快照間的權益變化（含未實現損益變動，與成交金額不必然相等）。</small><div class="snaprow colhead"><span>時間（台北）</span><span>總權益</span><span>當日累計</span><span>較前筆</span><span class="fills">期間成交幣種</span></div>'+(shown.map(({s,delta,by})=>`<div class="snaprow"><span>${ts(s.ts)}</span><span>${num(s.wallet)}U</span><span class="${cls(s.todayPnl||0)}">${fmt(s.todayPnl)}U</span><span class="${cls(delta||0)}">${delta==null?'—':fmt(delta)+'U'}</span><span class="fills">${Object.entries(by).map(([k,v])=>esc(k)+' <span class="'+cls(v)+'">'+fmt(v)+'U</span>').join('<br>')}</span></div>`).join('')||'<p class="muted">歷程範圍內無可歸戶的成交快照。</p>')+'</div>';}
  if(tab==='daily'){
-   const days=(D.daily||[]).slice().reverse();
+   const days=correctedDaily().slice().reverse();
    const cur={date:'今日進行中',totalPnl:L.todayPnl||0,symbolCount:L.symbolCount||0};
    const all=[...days,cur];const mx=Math.max(1,...all.map(d=>Math.abs(d.totalPnl||0)));
    h='<div class="card"><b>每日損益（U）</b><div class="bars">'+all.map((d,i)=>`<div class="barwrap" onclick="document.getElementById('dinfo').innerHTML='${esc(d.date)} 經營 ${intFmt(d.symbolCount)} 支・<b class=\'${cls(d.totalPnl||0)}\'>${fmt(d.totalPnl)}U</b>'" title="${esc(d.date)} ${fmt(d.totalPnl)}U"><span class="${cls(d.totalPnl||0)}"><b>${fmt(d.totalPnl)}</b></span><div class="bar" style="height:${Math.max(3,Math.abs(d.totalPnl||0)/mx*110)}px;background:${(d.totalPnl||0)>=0?'#2ee66b':'#ff5a5a'}"></div><span class="barlab">${esc(String(d.date).slice(5))}</span></div>`).join('')+'</div><div id="dinfo" class="muted">點柱子看該日數值；綠=獲利、紅=虧損。</div></div>';
@@ -363,7 +367,7 @@ function render(){
    h+=`<div class="card"><div class="row"><b>今日進行中（依目前歷程內止盈成交）</b><span class="${cls(L.todayPnl||0)}">${fmt(L.todayPnl)}U</span></div>`
      +statGrid({rounds:tst.tps.length,winRate:tst.tps.length?tst.tps.filter(l=>l.pnl>0).length/tst.tps.length*100:null,avgMin:tmins.length?tmins.reduce((a,b)=>a+b,0)/tmins.length:null,avgPnl:tst.tps.length?tst.tps.reduce((a,l)=>a+l.pnl,0)/tst.tps.length:null},'總成交數（歷程內）')
      +'<small>今日日報尚未產生，成交數/勝率/平均值依目前保存歷程計算，歷程截斷或手動操作會使它與今日損益不完全對齊；日報產生後以下方日報數字為準。</small></div>';
-   h+=(D.daily||[]).map(d=>`<div class="card"><div class="row"><b>${esc(d.date)} 經營 ${intFmt(d.symbolCount)} 支</b><span class="${cls(d.totalPnl)}">${fmt(d.totalPnl)}U</span></div>${statGrid(dayStats(d),'總成交數')}${(d.rows||[]).map(r=>`<div class="row"><span>${esc(r.symbol)} ${r.direction==='long'?'▲多':'▼空'} ${intFmt(r.rounds)}輪・${num(r.hours,1)}小時${r.ongoing?'・進行中':''}</span><span class="${cls(r.pnl)}">${fmt(r.pnl)}U</span></div>`).join('')}</div>`).join('')||'<div class="card">尚無日報（資料重置後尚無完整日）</div>';
+   h+=correctedDaily().map(d=>`<div class="card"><div class="row"><b>${esc(d.date)} 經營 ${intFmt(d.symbolCount)} 支</b><span class="${cls(d.totalPnl)}">${fmt(d.totalPnl)}U</span></div>${(d.correctionNote||d.correctedNote)?'<small>'+esc(d.correctionNote||d.correctedNote)+'</small>':''}${statGrid(dayStats(d),'總成交數')}${(d.rows||[]).map(r=>`<div class="row"><span>${esc(r.symbol)} ${r.direction==='long'?'▲多':'▼空'} ${intFmt(r.rounds)}輪・${num(r.hours,1)}小時${r.ongoing?'・進行中':''}</span><span class="${cls(r.pnl)}">${fmt(r.pnl)}U</span></div>`).join('')}</div>`).join('')||'<div class="card">尚無日報（資料重置後尚無完整日）</div>';
  }
 
  if(tab==='rank'){
@@ -441,7 +445,7 @@ function render(){
    }
    h+='</div>';
  }
- if(tab==='review'){const lossTot=(D.lossReviews||[]).reduce((a,r)=>a+(r.pnl||0),0),manTot=(D.manualOps||[]).reduce((a,m)=>a+(m.pnl||0),0);h=`<div class="card"><div class="row"><span>機器人已實現虧損單合計</span><b class="${cls(lossTot)}">${fmt(lossTot)}U</b></div><div class="row"><span>手動操作合計（分開計算）</span><b class="${cls(manTot)}">${fmt(manTot)}U</b></div></div>`+'<div class="card"><b>虧損原因總結與修復驗證</b>'+(D.lossReviews||[]).map(r=>`<div class="row"><span>${esc(r.date)} ${esc(r.title)}<br><small>原因：${esc(r.cause)}<br>修復：${esc(r.fix)}<br>驗證：${esc(r.verification)}</small></span><span class="${cls(r.pnl||0)}">${r.pnl==null?'待驗證':fmt(r.pnl)+'U'}</span></div>`).join('')+'</div><div class="card"><b>手動操作</b>'+(D.manualOps||[]).map(m=>`<div class="row"><span>${esc(m.date||'')} ${esc(m.symbol)}${m.direction?(m.direction==='long'?' ▲多':' ▼空'):''} ${esc(m.description||'')}${(m.marginUsdt??m.margin)!=null?`<br><small>保證金 ${fmt(m.marginUsdt??m.margin)}U${(m.notionalUsdt??m.notional)!=null?'・名義 '+fmt(m.notionalUsdt??m.notional)+'U':''}${m.avgPrice!=null?'・均價 '+priceFmt(m.avgPrice):''}${m.tradeSummary?'・'+esc(m.tradeSummary):''}</small>`:''}</span><span class="${cls(m.pnl||0)}">${m.pnl==null?'進行中':fmt(m.pnl)+'U'}</span></div>`).join('')+'</div>';}
+ if(tab==='review'){const lossTot=(D.lossReviews||[]).reduce((a,r)=>a+(r.pnl||0),0),mt=manualTotals();h=`<div class="card"><div class="row"><span>機器人已實現虧損單合計</span><b class="${cls(lossTot)}">${fmt(lossTot)}U</b></div><div class="row"><span>全手動合計（不含系統誤平）</span><b class="${cls(mt.full)}">${fmt(mt.full)}U</b></div><div class="row"><span>部分手動合計</span><b class="${cls(mt.partial)}">${fmt(mt.partial)}U</b></div><div class="row"><span>系統誤平（公開帳 BANK・不計入手動成績）</span><b class="${cls(mt.sys)}">${fmt(mt.sys)}U</b></div></div>`+'<div class="card"><b>虧損原因總結與修復驗證</b>'+(D.lossReviews||[]).map(r=>`<div class="row"><span>${esc(r.date)} ${esc(r.title)}<br><small>原因：${esc(r.cause)}<br>修復：${esc(r.fix)}<br>驗證：${esc(r.verification)}</small></span><span class="${cls(r.pnl||0)}">${r.pnl==null?'待驗證':fmt(r.pnl)+'U'}</span></div>`).join('')+'</div><div class="card"><b>手動操作</b>'+(D.manualOps||[]).map(m=>`<div class="row"><span>${esc(m.date||'')} ${isSysMisclose(m)?'<span class="warn">系統誤平</span> ':''}${esc(m.symbol)}${m.direction?(m.direction==='long'?' ▲多':' ▼空'):''} ${esc(m.description||'')}${(m.marginUsdt??m.margin)!=null?`<br><small>保證金 ${fmt(m.marginUsdt??m.margin)}U${(m.notionalUsdt??m.notional)!=null?'・名義 '+fmt(m.notionalUsdt??m.notional)+'U':''}${m.avgPrice!=null?'・均價 '+priceFmt(m.avgPrice):''}${m.tradeSummary?'・'+esc(m.tradeSummary):''}</small>`:''}</span><span class="${cls(m.pnl||0)}">${m.pnl==null?'進行中':fmt(m.pnl)+'U'}</span></div>`).join('')+'</div>';}
  document.getElementById('main').innerHTML=h;livePrices();if(tab==='wallet')bindWallet();
 }
 function manualTrack(p){const d=detailData(p);let entry=d.avg;const orphan=[...(D.logs||[])].filter(l=>symMatch(l.symbol,p.symbol,l.text)&&/孤兒倉位檢查接管|只記錄回報/.test(l.text)).sort((a,b)=>b.ts-a.ts)[0];if(orphan){const m=grab(orphan.text,/均價 ([0-9.]+)/);if(m)entry=m;}const pnlPct=(p.manualMargin&&p.pnl!=null)?p.pnl/p.manualMargin*100:null;return `<div class="minitrack" data-manual="${esc(p.symbol)}" data-entry="${entry??''}" data-dir="${esc(p.direction||'')}" data-pnl="${p.pnl??''}" data-margin="${p.manualMargin??''}"><div class="minilabs"><span>入場（均價）${entry!=null?priceFmt(entry):'—（紀錄未含）'}</span><span class="miniprice">現價 —</span><span class="${cls(p.pnl||0)}">未實現 ${fmt(p.pnl)}U${pnlPct!=null?'（'+fmt(pnlPct)+'%）':''}</span></div><div class="minibar"><div class="miniavg" style="left:50%"></div><div class="minimarker" style="left:50%"></div></div><div class="miniinfo">距離現價計算中…（手動倉，機器人不掛補倉/止盈）</div></div>`;}
