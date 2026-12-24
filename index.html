@@ -104,14 +104,14 @@ function dayStats(d){
  const mins=tps.map(l=>grab(l.text,/（([0-9.]+)分鐘）/)).filter(v=>v!=null);
  const hours=rows.reduce((a,r)=>a+(r.hours||0),0);
  return {rounds,tps,complete,
-  winRate:complete?tps.filter(l=>l.pnl>0).length/rounds*100:null,
+  winRate:tps.length?tps.filter(l=>l.pnl>0).length/tps.length*100:null,wins:tps.filter(l=>l.pnl>0).length,tpRounds:tps.length,
   avgMin:(rounds&&hours>0)?hours*60/rounds:(complete&&mins.length===rounds?mins.reduce((a,b)=>a+b,0)/rounds:null),
   avgPnl:(d&&rounds)?(d.totalPnl||0)/rounds:null};
 }
 function statGrid(st,totalLabel){
  return '<div class="grid" style="margin-top:8px">'
  +stat(totalLabel,st.rounds!=null?intFmt(st.rounds)+' 筆':'—')
- +stat('勝率',st.winRate!=null?num(st.winRate,1)+'%':'—',st.winRate==null?'歷程不完整，不推算':'')
+ +stat('勝率',st.winRate!=null?num(st.winRate,1)+'%':'—',st.tpRounds?intFmt(st.wins)+' 勝 / '+intFmt(st.tpRounds)+' 輪':'')
  +stat('平均分鐘/輪',st.avgMin!=null?num(st.avgMin,1)+' 分':'—')
  +stat('平均獲利/輪',st.avgPnl!=null?fmt(st.avgPnl)+'U':'—')
  +'</div>';
